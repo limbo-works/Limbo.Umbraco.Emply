@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -181,7 +181,10 @@ public class EmplyJobsService {
 
         IReadOnlyList<EmplyPosting> postings;
         try {
-            postings = EmplyHttpService.Create(options.CustomerName).Postings.GetPostings().Body;
+            EmplyHttpService emply = string.IsNullOrWhiteSpace(options.ApiKey)
+                ? EmplyHttpService.Create(options.CustomerName)
+                : EmplyHttpService.CreateFromApiKey(options.CustomerName, options.ApiKey);
+            postings = emply.Postings.GetPostings().Body;
             task3.AppendToMessage($"Found {postings.Count} job items...").Completed();
         } catch (Exception ex) {
             task3.Failed(ex);
