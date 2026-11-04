@@ -1,7 +1,6 @@
 ﻿using System.Collections.Generic;
 using System.Threading.Tasks;
 using Limbo.Umbraco.Emply.PropertyEditors;
-using Skybrud.Essentials.Security.Extensions;
 using Skybrud.Essentials.Umbraco.Manifests.Extensions;
 using Skybrud.Essentials.Umbraco.Manifests.Extensions.Icons;
 using Skybrud.Essentials.Umbraco.Manifests.Extensions.Localization;
@@ -9,17 +8,13 @@ using Skybrud.Essentials.Umbraco.Manifests.Extensions.PropertyEditors;
 using Umbraco.Cms.Core.Manifest;
 using Umbraco.Cms.Infrastructure.Manifest;
 
+using static Limbo.Umbraco.Emply.EmplyPackage;
+
 #pragma warning disable CS1591 // Missing XML comment for publicly visible type or member
 
 namespace Limbo.Umbraco.Emply.Manifests;
 
 public class EmplyPackageManifestReader : IPackageManifestReader {
-
-    public static string Alias => EmplyPackage.Alias;
-
-    public static string Name => EmplyPackage.Name;
-
-    public static string CacheBuster = EmplyPackage.InformationalVersion.ToMd5Hash();
 
     public Task<IEnumerable<PackageManifest>> ReadPackageManifestsAsync() {
 
@@ -42,21 +37,21 @@ public class EmplyPackageManifestReader : IPackageManifestReader {
         yield return new LocalizationExtension {
             Alias = $"{Alias}.Localization.EnUs",
             Name = $"{Name}: English (en-US)",
-            Js = $"/App_Plugins/{Alias}/Localization/en-US.js?v={CacheBuster}",
+            Js = $"/App_Plugins/{Alias}/Localization/en-US.js",
             Meta = new LocalizationMeta { Culture = "en" }
         };
 
         yield return new LocalizationExtension {
             Alias = $"{Alias}.Localization.DaDk",
             Name = $"{Name}: Danish (da-DK)",
-            Js = $"/App_Plugins/{Alias}/Localization/da-DK.js?v={CacheBuster}",
+            Js = $"/App_Plugins/{Alias}/Localization/da-DK.js",
             Meta = new LocalizationMeta { Culture = "da" }
         };
 
         yield return new IconsExtension {
             Alias = $"{Alias}.Icons",
             Name = $"{Name}: Icons",
-            Js = $"/App_Plugins/{Alias}/Icons.js?v={CacheBuster}"
+            Js = $"/App_Plugins/{Alias}/Icons.js"
         };
 
         yield return new PropertyEditorSchemaExtension {
@@ -70,7 +65,7 @@ public class EmplyPackageManifestReader : IPackageManifestReader {
         yield return new PropertyEditorUiExtension {
             Alias = EmplyJobDataPropertyEditor.EditorUiAlias,
             Name = $"{Name}: Job Data Property Editor UI",
-            Element = $"/App_Plugins/{Alias}/Elements/JobData.js?v={CacheBuster}",
+            Element = $"/App_Plugins/{Alias}/Elements/JobData.js",
             ElementName = "limbo-umbraco-emply-job-data-property-editor",
             Meta = new PropertyEditorUiMeta {
                 Label = "Limbo Emply Job Data",
@@ -92,7 +87,7 @@ public class EmplyPackageManifestReader : IPackageManifestReader {
         yield return new PropertyEditorUiExtension {
             Alias = EmplyJobIdPropertyEditor.EditorUiAlias,
             Name = $"{Name}: Job ID Property Editor UI",
-            Element = $"/App_Plugins/{Alias}/Elements/JobId.js?v={CacheBuster}",
+            Element = $"/App_Plugins/{Alias}/Elements/JobId.js",
             ElementName = "limbo-umbraco-emply-job-id-property-editor",
             Meta = new PropertyEditorUiMeta {
                 Label = "Limbo Emply Job ID",
@@ -114,7 +109,7 @@ public class EmplyPackageManifestReader : IPackageManifestReader {
         yield return new PropertyEditorUiExtension {
             Alias = EmplyLastUpdatedPropertyEditor.EditorUiAlias,
             Name = $"{Name}: Last Updated Property Editor UI",
-            Element = $"/App_Plugins/{Alias}/Elements/LastUpdated.js?v={CacheBuster}",
+            Element = $"/App_Plugins/{Alias}/Elements/LastUpdated.js",
             ElementName = "limbo-umbraco-emply-last-updated-property-editor",
             Meta = new PropertyEditorUiMeta {
                 Label = "Limbo Emply Last Updated",
