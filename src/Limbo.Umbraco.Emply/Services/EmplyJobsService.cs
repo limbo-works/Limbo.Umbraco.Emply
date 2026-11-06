@@ -400,21 +400,16 @@ public class EmplyJobsService {
 
         string? oldData = isNew ? null : content.GetValue<string>(settings.DataProperty.Alias);
         string newData = $"_{item.JObject.ToString(Formatting.None)}";
-
         SetValueIfModified(content, settings.DataProperty.Alias, oldData, newData, ref modified);
-
-        if (settings.LastUpdatedProperty is not null) {
-            string newLastUpdated = $"_{EssentialsTime.UtcNow.Iso8601}";
-            string? oldLastUpdated = isNew ? null : content.GetValue<string>(settings.LastUpdatedProperty.Alias);
-
-            SetValueIfModified(content, settings.LastUpdatedProperty.Alias, oldLastUpdated, newLastUpdated, ref modified);
-        }
 
         if (settings.TitleProperty is not null) {
             string? oldTitle = content.GetValue<string>(settings.TitleProperty.Alias);
             string newTitle = item.Title.ToString().Trim();
-
             SetValueIfModified(content, settings.TitleProperty, oldTitle, newTitle, ref modified);
+        }
+
+        if (modified && settings.LastUpdatedProperty is not null) {
+            content.SetValue(settings.LastUpdatedProperty.Alias, $"_{EssentialsTime.UtcNow.Iso8601}");
         }
 
         return modified || content.Id == 0;
