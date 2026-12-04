@@ -4,14 +4,15 @@ using Limbo.Umbraco.Emply.Manifests;
 using Limbo.Umbraco.Emply.Models.Settings;
 using Limbo.Umbraco.Emply.Scheduling;
 using Limbo.Umbraco.Emply.Services;
+using Limbo.Umbraco.Tasks.Composing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Skybrud.Essentials.Configuration;
 using Skybrud.Essentials.Strings;
 using Skybrud.Essentials.Strings.Extensions;
+using Skybrud.Essentials.Umbraco.Composing;
 using Umbraco.Cms.Core.Composing;
 using Umbraco.Cms.Core.DependencyInjection;
-using Umbraco.Cms.Infrastructure.Manifest;
 
 #pragma warning disable 1591
 
@@ -23,17 +24,27 @@ public class EmplyComposer : IComposer {
     /// <inheritdoc />
     public void Compose(IUmbracoBuilder builder) {
 
+        // Parse the configuration and register the settings as a singleton
+        builder.Services.AddOptions<EmplySettings>().Configure<IConfiguration>(ConfigureEmply);
+
+        // Register the services and factories for the Emply package
         builder.Services.AddSingleton<EmplyJobsService>();
         builder.Services.AddSingleton<EmplyJobDataPropertyIndexValueFactory>();
         builder.Services.AddSingleton<EmplyModelFactory>();
 
-        builder.Services.AddOptions<EmplySettings>().Configure<IConfiguration>(ConfigureEmply);
+        // Register the package manifest reader for the Emply package
+        builder.AddPackageManifestReader<EmplyPackageManifestReader>();
 
-        builder.Services.AddSingleton<IPackageManifestReader, EmplyPackageManifestReader>();
-
+        // Register the recurring task for the Emply package
         if (builder.Config.GetBoolean("Limbo:Emply:Scheduling:Enabled", true)) {
             builder.Services.AddHostedService<EmplyRecurringTask>();
         }
+
+        // Register the package and task for Limbo.Umbraco.Tasks
+        builder
+            .LimboTasks()
+            .AddPackage(EmplyTasks.Package)
+            .AddTask(EmplyTasks.UpdateJobs);
 
     }
 
