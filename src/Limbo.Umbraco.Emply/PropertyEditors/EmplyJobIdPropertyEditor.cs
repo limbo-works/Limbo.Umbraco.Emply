@@ -11,6 +11,14 @@ public class EmplyJobIdPropertyEditor : DataEditor {
 
     public const string EditorUiAlias = "Limbo.Umbraco.Emply.PropertyEditorUi.JobId";
 
+    public const string EditorName = "Limbo Emply Job ID";
+
+    public const string EditorIcon = "icon-limbo-emply";
+
+    public const string EditorGroup = "Limbo";
+
+    public const string EditorValueType = ValueTypes.Integer;
+
     #endregion
 
     #region Constructors

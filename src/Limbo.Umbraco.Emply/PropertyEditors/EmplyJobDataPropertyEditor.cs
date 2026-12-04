@@ -3,7 +3,7 @@ using Umbraco.Cms.Core.PropertyEditors;
 
 namespace Limbo.Umbraco.Emply.PropertyEditors;
 
-[DataEditor(EditorAlias, ValueType = ValueTypes.Json)]
+[DataEditor(EditorAlias, ValueType = EditorValueType)]
 public class EmplyJobDataPropertyEditor : DataEditor {
 
     private readonly EmplyJobDataPropertyIndexValueFactory _indexValueFactory;
@@ -13,6 +13,14 @@ public class EmplyJobDataPropertyEditor : DataEditor {
     public const string EditorAlias = "Limbo.Umbraco.Emply.JobData";
 
     public const string EditorUiAlias = "Limbo.Umbraco.Emply.PropertyEditorUi.JobData";
+
+    public const string EditorName = "Limbo Emply Job Data";
+
+    public const string EditorIcon = "icon-limbo-emply";
+
+    public const string EditorGroup = "Limbo";
+
+    public const string EditorValueType = ValueTypes.Json;
 
     #endregion
 

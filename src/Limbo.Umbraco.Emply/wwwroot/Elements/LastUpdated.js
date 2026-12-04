@@ -1,146 +1,90 @@
-const template = document.createElement("template");
+import { LitElement, html, css } from "@umbraco-cms/backoffice/external/lit";
+import { UmbElementMixin } from "@umbraco-cms/backoffice/element-api";
 
-template.innerHTML = `
-  <style>
-    :host {
-      display: block;
-    }
+export default class LimboEmplyLastUpdatedPropertyEditorElement extends UmbElementMixin(LitElement) {
 
-    .box {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-      padding: 10px 12px;
-      border: 1px solid #d8d7d9;
-      border-radius: 3px;
-      background: #f9f7f7;
-      font-family: inherit;
-    }
-
-    .muted {
-      color: #817f85;
-    }
-
-    .small {
-      font-size: 12px;
-      color: #817f85;
-    }
-  </style>
-
-  <div class="box">
-    <span id="value" class="muted">N/A</span>
-    <span id="relative" class="small"></span>
-  </div>
-`;
-
-function normalize(value) {
-  if (typeof value !== "string") {
-    return value;
-  }
-
-  return value.startsWith("_")
-    ? value.substring(1)
-    : value;
-}
-
-function formatDate(value) {
-  const normalized = normalize(value);
-
-  if (!normalized) {
-    return {
-      label: "N/A",
-      relative: ""
+    static properties = {
+        value: { type: String }
     };
-  }
 
-  const date = new Date(normalized);
-
-  if (Number.isNaN(date.getTime())) {
-    return {
-      label: normalized,
-      relative: ""
+    #dateOptions = {
+        day: "numeric",
+        hour: "numeric",
+        minute: "numeric",
+        month: "long",
+        second: "numeric",
+        year: "numeric"
     };
-  }
 
-  const label = new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short"
-  }).format(date);
-
-  const diffSeconds = Math.round((date.getTime() - Date.now()) / 1000);
-
-  const units = [
-    ["year", 31536000],
-    ["month", 2592000],
-    ["week", 604800],
-    ["day", 86400],
-    ["hour", 3600],
-    ["minute", 60]
-  ];
-
-  const formatter = new Intl.RelativeTimeFormat(undefined, {
-    numeric: "auto"
-  });
-
-  for (const [unit, seconds] of units) {
-    if (Math.abs(diffSeconds) >= seconds) {
-      return {
-        label,
-        relative: formatter.format(Math.round(diffSeconds / seconds), unit)
-      };
-    }
-  }
-
-  return {
-    label,
-    relative: formatter.format(diffSeconds, "second")
-  };
-}
-
-class LimboUmbracoEmplyLastUpdatedPropertyEditor extends HTMLElement {
-
-  #value;
-  #root;
-
-  set value(value) {
-    this.#value = value;
-    this.#render();
-  }
-
-  get value() {
-    return this.#value;
-  }
-
-  connectedCallback() {
-    if (!this.#root) {
-      this.#root = this.attachShadow({ mode: "open" });
-      this.#root.appendChild(template.content.cloneNode(true));
+    constructor() {
+        super();
+        this._value = undefined;
+        this._date = null;
     }
 
-    this.#render();
-  }
-
-  #render() {
-    if (!this.#root) {
-      return;
+    get value() {
+        return this._value;
     }
 
-    const formatted = formatDate(this.#value);
-    const value = this.#root.getElementById("value");
-    const relative = this.#root.getElementById("relative");
+    set value(value) {
 
-    value.textContent = formatted.label;
-    value.classList.toggle("muted", formatted.label === "N/A");
-    relative.textContent = formatted.relative;
-  }
+        const oldValue = this._value;
+
+        if (oldValue === value) return;
+
+        this._value = value;
+
+        if (typeof value === "string") {
+            if (value.startsWith("_")) value = value.slice(1);
+            this._date = new Date(value);
+        } else {
+            this._date = undefined;
+        }
+
+        this.requestUpdate("value", oldValue);
+
+    }
+
+    #formatFromNow(date) {
+        if (!date) return "";
+        const seconds = Math.floor((Date.now() - date.getTime()) / 1000);
+        const rtf = new Intl.RelativeTimeFormat(this.localize.lang(), { numeric: "auto" });
+        const abs = Math.abs(seconds);
+        if (abs < 60) return rtf.format(-seconds, "second");
+        if (abs < 3600) return rtf.format(-Math.round(seconds / 60), "minute");
+        if (abs < 86400) return rtf.format(-Math.round(seconds / 3600), "hour");
+        return rtf.format(-Math.round(seconds / 86400), "day");
+    }
+
+    render() {
+
+        const date = this._date;
+
+        if (!date || isNaN(date.getTime())) {
+            return html`<div><em>N/A</em></div>`;
+        }
+
+        return html`
+            <div class="container">
+                <span class="date">${this.localize.date(date, this.#dateOptions)}</span>
+                <span class="relative">(${this.#formatFromNow(date)})</span>
+            </div>
+        `;
+
+    }
+
+    static styles = css`
+        .date {
+            font-weight: 500;
+            color: #1e293b;
+        }
+        .relative {
+            color: #64748b;
+            margin-left: 3px;
+            font-size: smaller;
+        }
+    `;
 
 }
 
-customElements.define(
-  "limbo-umbraco-emply-last-updated-property-editor",
-  LimboUmbracoEmplyLastUpdatedPropertyEditor
-);
-
-export {
-  LimboUmbracoEmplyLastUpdatedPropertyEditor as element
-};
+customElements.define("limbo-emply-last-updated-property-editor", LimboEmplyLastUpdatedPropertyEditorElement);

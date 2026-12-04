@@ -2,15 +2,19 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Threading.Tasks;
 using Limbo.Integrations.Emply;
 using Limbo.Integrations.Emply.Extensions;
 using Limbo.Integrations.Emply.Models.Data.Values;
 using Limbo.Integrations.Emply.Models.Jobs;
 using Limbo.Integrations.Emply.Models.Postings;
+using Limbo.Integrations.Emply.Responses.Postings;
 using Limbo.Umbraco.Emply.Constants;
 using Limbo.Umbraco.Emply.Models.Import;
 using Limbo.Umbraco.Emply.Models.Settings;
 using Limbo.Umbraco.Emply.PropertyEditors;
+using Limbo.Umbraco.Tasks.Models;
+using Limbo.Umbraco.Tasks.Models.Import;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Options;
 using Newtonsoft.Json;
@@ -23,16 +27,21 @@ using Umbraco.Cms.Core.Extensions;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.PropertyEditors;
 using Umbraco.Cms.Core.Services;
+using TaskStatus = Limbo.Umbraco.Tasks.Models.TaskStatus;
 
 namespace Limbo.Umbraco.Emply.Services;
 
 public class EmplyJobsService {
+
+    private static readonly HashSet<string> _titleProperties = ["title", "headerTitle", "heroTitle", "introTitle"];
 
     private readonly EmplySettings _settings;
     private readonly IOptions<LoggingSettings> _loggingSettings;
     private readonly IWebHostEnvironment _webHostEnvironment;
     private readonly IContentTypeService _contentTypeService;
     private readonly IContentService _contentService;
+
+    #region Constructors
 
     public EmplyJobsService(IOptions<EmplySettings> settings, IOptions<LoggingSettings> loggingSettings, IWebHostEnvironment webHostEnvironment, IContentTypeService contentTypeService, IContentService contentService) {
         _settings = settings.Value;
@@ -42,40 +51,263 @@ public class EmplyJobsService {
         _contentService = contentService;
     }
 
+    #endregion
+
     #region Public member methods
 
-    public virtual EmplyImportResult Import(EmplySourceSettings source, bool write) {
-        return Import(new EmplyImportOptions(source, write));
+    public virtual async Task<EmplyImportResult> Import(EmplyFeedSettings source, bool write) {
+        return await Import(new EmplyImportOptions(source, write));
     }
 
-    public virtual EmplyImportResult Import(EmplyImportOptions options) {
+    public virtual async Task<EmplyImportResult> Import(EmplyImportOptions options) {
 
         // Validate the feed
         if (string.IsNullOrWhiteSpace(options.CustomerName)) throw new PropertyNotSetException(nameof(options.CustomerName));
         if (options.ParentContentKey == Guid.Empty) throw new PropertyNotSetException(nameof(options.ParentContentKey));
         if (string.IsNullOrWhiteSpace(options.ContentTypeAlias)) throw new PropertyNotSetException(nameof(options.ContentTypeAlias));
 
-        EmplyImportResult job = new EmplyImportResult($"Importing job items for '{options.CustomerName}'").Start();
+        ImportTask job = new ImportTask($"Importing job items for customer name <code>{options.CustomerName}</code>...").Start();
 
         // Get the parent content node
-        ImportTask task1 = job.AddTask($"Getting parent node by key '{options.ParentContentKey}'...").Start();
+        TaskItem task1 = job.AddTask($"Getting parent node by key <code>{options.ParentContentKey}</code>...").Start();
         IContent? parent = _contentService.GetById(options.ParentContentKey);
         if (parent is null) {
-            task1.AppendToMessage($"Parent with key '{options.ParentContentKey}' not found.").Failed();
-            return job;
+            task1.AppendToMessage($"Parent with key <code>{options.ParentContentKey}</code> not found.").Failed();
         } else {
-            task1.AppendToMessage($"Found content node with name '{parent.Name}'...").Completed();
+            task1.AppendToMessage($"Found content node with name <strong>{parent.Name}</strong>...").Completed();
         }
 
         #region Get content type
 
-        ImportTask task11 = job.AddTask("Getting content type...").Start();
+        TaskItem task2 = job.AddTask("Getting content type...");
 
-        IContentType? contentType = _contentTypeService.Get(options.ContentTypeAlias);
+        EmplyImportJobsSettings? settings = null;
 
-        if (contentType is null) {
-            task11.AppendToMessage($"Content type '{options.ContentTypeAlias}' not found...").Failed();
-            return job;
+        if (task1.Status is not TaskStatus.Completed) {
+            task2.Aborted();
+        } else {
+            settings = CreateImportSettings(options, parent, task2);
+        }
+
+        #endregion
+
+        #region Get existing content/jobs
+
+        TaskItem task3 = job.AddTask("Getting existing jobs from content service...");
+
+        Dictionary<int, IContent> existing = new();
+
+        if (task2.Status is not TaskStatus.Completed) {
+
+            task3.Aborted();
+
+        } else {
+
+            try {
+
+                // Both should be set by previous tasks if not failed or aborted
+                PropertyNotSetException.ThrowIfNull(parent);
+                PropertyNotSetException.ThrowIfNull(settings);
+
+                // Get all job pages from the content cache
+                IEnumerable<IContent> children = _contentService
+                    .GetPagedChildren(parent.Id, 0, int.MaxValue, out long _, null, null, null);
+
+                // Iterate through the
+                foreach (IContent content in children) {
+
+                    // Skip the content item if the content type alias doesn't match
+                    if (content.ContentType.Alias != options.ContentTypeAlias) continue;
+
+                    // Get the job ID
+                    int jobId = content.GetValue<int>(settings.IdProperty.Alias);
+                    if (jobId == 0) continue;
+
+                    // Add the job to the dictionary
+                    existing[jobId] = content;
+
+                }
+
+                // Append a bit of information to the log
+                task3.AppendToMessage($"Found {existing.Count} job pages...");
+
+                // Mark the sub-task as completed
+                task3.Completed();
+
+            } catch (Exception ex) {
+
+                task3.Failed(ex);
+
+            }
+
+        }
+
+        #endregion
+
+        #region Get the jobs from the Emply API
+
+        TaskItem task4 = job.AddTask("Getting jobs from the Emply API...");
+
+        IReadOnlyList<EmplyPosting> postings = [];
+
+        if (task3.Status is not TaskStatus.Completed) {
+
+            task4.Aborted();
+
+        } else {
+
+            task3.Start();
+
+            try {
+
+                // Initialize a new HTTP service
+                EmplyHttpService emply = string.IsNullOrWhiteSpace(options.ApiKey)
+                    ? EmplyHttpService.Create(options.CustomerName)
+                    : EmplyHttpService.CreateFromApiKey(options.CustomerName, options.ApiKey);
+
+                // Make the request to the Emply API
+                EmplyPostingListResponse response = await emply.Postings.GetPostingsAsync();
+
+                // Get the job postings from the response body
+                postings = response.Body;
+
+                // Append a bit of information to the log
+                task4.AppendToMessage($"Found {postings.Count} job items...");
+
+                // Mark the sub-task as completed
+                task4.Completed();
+
+            } catch (Exception ex) {
+
+                // Mark the sub-task as failed
+                task4.Failed(ex);
+
+            }
+
+
+        }
+
+        #endregion
+
+        #region Add or update the jobs in Umbraco
+
+        TaskItem task5 = job.AddTask("Importing jobs in Umbraco...");
+
+        if (task4.Status is not TaskStatus.Completed) {
+
+            task5.Aborted();
+
+        } else {
+
+            task5.Start();
+
+            try {
+
+                // Shouldn't be null at this point
+                ArgumentNullException.ThrowIfNull(settings);
+
+                // Process the job postings
+                foreach (EmplyPosting item in postings) {
+                    AddOrUpdate(item, settings, task5, existing);
+                }
+
+                // Mark the sub-task as completed
+                task5.Completed();
+
+            } catch (Exception ex) {
+
+                // Mark the sub-task as failed
+                task5.Failed(ex);
+
+            }
+
+        }
+
+        #endregion
+
+        #region Delete jobs no longer in the feed
+
+        TaskItem task6 = job.AddTask("Deleting jobs in Umbraco...");
+
+        if (task5.Status is not TaskStatus.Completed) {
+
+            task6.Aborted();
+
+        } else {
+
+            task6.Start();
+
+            try {
+
+                task6.AppendToMessage(existing.Count == 0
+                    ? "Found no jobs to delete."
+                    : $"Found {existing.Count} {StringUtils.ToPlural("job", existing.Count)} to delete.");
+
+                foreach (IContent content in existing.Values) {
+
+                    TaskItem deleteTask = task6.AddTask($"Deleting content node with name <code>{content.Name}</code>...");
+
+                    try {
+
+                        if (options.Write) _contentService.Delete(content, _settings.ImportUserId);
+
+                        deleteTask.Completed();
+
+                    } catch (Exception ex) {
+
+                        deleteTask.Failed(ex);
+
+                    }
+
+                }
+
+                task6.Completed();
+
+            } catch (Exception ex) {
+
+                task6.Failed(ex);
+
+            }
+
+        }
+
+        #endregion
+
+        job.Completed();
+
+        return new EmplyImportResult(options, job);
+
+    }
+
+    protected virtual EmplyImportJobsSettings? CreateImportSettings(EmplyImportOptions feed, IContent? parent, TaskItem task) {
+
+        IContentType? contentType;
+
+        task.Start();
+
+        try {
+
+            // Shouldn't be null at this point
+            ArgumentNullException.ThrowIfNull(parent);
+
+            // Get the content type by the configured alias
+            contentType = _contentTypeService.Get(feed.ContentTypeAlias);
+
+            if (contentType is null) {
+                task.AppendToMessage($"Content type with alias <code>{feed.ContentTypeAlias}</code> not found...").Failed();
+                return null;
+            }
+
+            task.AppendToMessage($"ID: <code>{contentType.Id}</code>");
+            task.AppendToMessage($"Key: <code>{contentType.Key}</code>");
+            task.AppendToMessage($"Alias: <code>{contentType.Alias}</code>");
+            task.Completed();
+
+        } catch (Exception ex) {
+
+            task.Failed(ex);
+            return null;
+
         }
 
         IPropertyType? idProperty = null;
@@ -94,173 +326,48 @@ public class EmplyJobsService {
                 case EmplyLastUpdatedPropertyEditor.EditorAlias: lastUpdatedProperty = propertyType; break;
             }
 
-            switch (propertyType.Alias) {
-
-                case "title":
-                case "headerTitle":
-                case "heroTitle":
-                case "introTitle":
-                    titleProperty = propertyType;
-                    break;
-
+            if (_titleProperties.Contains(propertyType.Alias)) {
+                titleProperty = propertyType;
             }
 
         }
 
         if (idProperty == null) {
-            task11.AppendToMessage($"Required property with property with '{EmplyProperties.JobId}' not found for content type '{contentType.Alias}'.").Failed();
-            return job;
+            task.AppendToMessage($"Required property with property with <code>{EmplyProperties.JobId}</code> not found for content type <code>{contentType.Alias}</code>.");
+        } else {
+            task.AppendToMessage($"Found Emply job ID property with alias <code>{idProperty.Alias}</code>...");
         }
 
-        task11.AppendToMessage($"Found Emply job ID property with alias '{idProperty.Alias}'...");
 
         if (dataProperty == null) {
-            task11.AppendToMessage($"Required property with property editor '{EmplyJobDataPropertyEditor.EditorAlias}' not found for content type '{contentType.Alias}'.").Failed();
-            return job;
+            task.AppendToMessage($"Required property with property editor <code>{EmplyJobDataPropertyEditor.EditorAlias}</code> not found for content type <code>{contentType.Alias}</code>.");
+        } else {
+            task.AppendToMessage($"Found Emply job data property with alias <code>{dataProperty.Alias}</code>...");
         }
 
-        task11.AppendToMessage($"Found Emply job data property with alias '{dataProperty.Alias}'...");
 
         if (lastUpdatedProperty == null) {
-            task11.AppendToMessage("Emply last updated property not found. Skipping as not mandatory...");
+            task.AppendToMessage("Emply last updated property not found. Skipping as not mandatory...");
         } else {
-            task11.AppendToMessage($"Found Emply last updated property with alias '{lastUpdatedProperty.Alias}'...");
+            task.AppendToMessage($"Found Emply last updated property with alias <code>{lastUpdatedProperty.Alias}</code>...");
         }
 
         if (titleProperty == null) {
-            task11.AppendToMessage("Emply title property not found. Skipping as not mandatory...");
+            task.AppendToMessage("Emply title property not found. Skipping as not mandatory...");
         } else {
-            task11.AppendToMessage($"Found Emply title property with alias '{titleProperty.Alias}'...");
+            task.AppendToMessage($"Found Emply title property with alias <code>{titleProperty.Alias}</code>...");
         }
 
-        EmplyImportJobsSettings settings = new(options, parent, contentType, idProperty, dataProperty, lastUpdatedProperty, titleProperty);
-
-        task11.Completed();
-
-        #endregion
-
-        #region Get existing content/jobs
-
-        ImportTask task2 = job.AddTask("Getting existing jobs from content service...").Start();
-
-        Dictionary<int, IContent> existing = new();
-
-        try {
-
-            // Get all job pages from the content cache
-            IEnumerable<IContent> children = _contentService
-                .GetPagedChildren(parent.Id, 0, int.MaxValue, out long _, null, null, null);
-
-            // Iterate through the
-            foreach (IContent content in children) {
-
-                // Skip the content item if the content type alias doesn't match
-                if (content.ContentType.Alias != options.ContentTypeAlias) continue;
-
-                // Get the job ID
-                int jobId = content.GetValue<int>(settings.IdProperty.Alias);
-                if (jobId == 0) continue;
-
-                // Add the job to the dictionary
-                existing[jobId] = content;
-
-            }
-
-            // Append a bit of information to the log
-            task2.AppendToMessage($"Found {existing.Count} job pages...").Completed();
-
-        } catch (Exception ex) {
-
-            task2.Failed(ex);
-
-            return job;
-
+        if (idProperty is null || dataProperty is null) {
+            task.Failed();
+            return null;
         }
 
-        #endregion
+        EmplyImportJobsSettings settings = new(feed, parent, contentType, idProperty, dataProperty, lastUpdatedProperty, titleProperty);
 
-        #region Get the jobs from the Emply API
+        task.Completed();
 
-        ImportTask task3 = job.AddTask("Getting jobs from the Emply API...").Start();
-
-        IReadOnlyList<EmplyPosting> postings;
-        try {
-            EmplyHttpService emply = string.IsNullOrWhiteSpace(options.ApiKey)
-                ? EmplyHttpService.Create(options.CustomerName)
-                : EmplyHttpService.CreateFromApiKey(options.CustomerName, options.ApiKey);
-            postings = emply.Postings.GetPostings().Body;
-            task3.AppendToMessage($"Found {postings.Count} job items...").Completed();
-        } catch (Exception ex) {
-            task3.Failed(ex);
-            return job;
-        }
-
-        #endregion
-
-        #region Add or update the jobs in Umbraco
-
-        ImportTask task4 = job.AddTask("Importing jobs in Umbraco...").Start();
-
-        try {
-
-            foreach (EmplyPosting item in postings) {
-                AddOrUpdate(item, settings, task4, existing);
-            }
-
-            if (task4.Status == ImportStatus.Failed) return job;
-
-            task4.Completed();
-
-        } catch (Exception ex) {
-
-            task4.Failed(ex);
-            return job;
-
-        }
-
-        #endregion
-
-        #region Delete jobs no longer in the feed
-
-        ImportTask task5 = job.AddTask("Deleting jobs in Umbraco...").Start();
-
-        try {
-
-            task5.AppendToMessage(existing.Count == 0
-                ? "Found no jobs to delete."
-                : $"Found {existing.Count} {StringUtils.ToPlural("job", existing.Count)} to delete.");
-
-            foreach (IContent content in existing.Values) {
-
-                ImportTask deleteTask = task5.AddTask($"Deleting content node with name '{content.Name}'...").Start();
-
-                try {
-
-                    if (options.Write) _contentService.Delete(content, _settings.ImportUserId);
-
-                    deleteTask.Completed();
-
-                } catch (Exception ex) {
-
-                    deleteTask.Failed(ex);
-
-                }
-
-            }
-
-            task5.Completed();
-
-        } catch (Exception ex) {
-
-            task5.Failed(ex);
-
-            return job;
-
-        }
-
-        #endregion
-
-        return job.Completed();
+        return settings;
 
     }
 
@@ -307,9 +414,9 @@ public class EmplyJobsService {
 
     #region Protected member methods
 
-    protected virtual void AddOrUpdate(EmplyPosting item, EmplyImportJobsSettings settings, ImportTask parentTask, Dictionary<int, IContent> existing) {
+    protected virtual void AddOrUpdate(EmplyPosting item, EmplyImportJobsSettings settings, TaskItem parentTask, Dictionary<int, IContent> existing) {
 
-        ImportTask task = parentTask.AddTask($"Import job item with name '{item.Title}' and ID '{item.JobId}'...").Start();
+        TaskItem task = parentTask.AddTask($"Import job item with name '{item.Title}' and ID '{item.JobId}'...").Start();
 
         // Determine the node name. Umbraco doesn't support node names longer than 255 characters, and will throw an
         // exception if the node name is longer, so we need to truncate the name. As we add the job ID to the end of
@@ -339,12 +446,12 @@ public class EmplyJobsService {
             if (modified) {
                 if (settings.Write) SaveAndPublishContent(content);
                 if (isNew) {
-                    task.AppendToMessage($"Successfully created and published content item with ID '{content.Id}'...").SetAction(ImportAction.Added);
+                    task.AppendToMessage($"Successfully created and published content item with ID '{content.Id}'...").SetAction(TaskAction.Added);
                 } else {
-                    task.AppendToMessage("Successfully saved and published changes...").SetAction(ImportAction.Updated);
+                    task.AppendToMessage("Successfully saved and published changes...").SetAction(TaskAction.Updated);
                 }
             } else if (!isNew) {
-                task.AppendToMessage("No new changed detected for job item. Skipping for now...").SetAction(ImportAction.NotModified);
+                task.AppendToMessage("No new changed detected for job item. Skipping for now...").SetAction(TaskAction.NotModified);
             }
 
             existing.Remove(item.JobId);
@@ -375,14 +482,7 @@ public class EmplyJobsService {
     /// <param name="settings">The settings for this run of the import.</param>
     /// <param name="isNew">Whether <paramref name="content"/> is new - aka the first time the job is being added</param>
     /// <returns><see langword="true"/> if any properties were modified; otherwise, <see langword="false"/>.</returns>
-    protected virtual bool UpdateProperties(
-     EmplyPosting item,
-     IContent content,
-     string nodeName,
-     ImportTask task,
-     EmplyImportJobsSettings settings,
-     bool isNew
- ) {
+    protected virtual bool UpdateProperties(EmplyPosting item, IContent content, string nodeName, TaskItem task, EmplyImportJobsSettings settings, bool isNew) {
 
         bool modified = false;
 
@@ -416,23 +516,11 @@ public class EmplyJobsService {
 
     }
 
-    protected void SetValueIfModified<T>(
-        IContent content,
-        IPropertyType property,
-        T? oldValue,
-        T? newValue,
-        ref bool modified
-    ) {
+    protected void SetValueIfModified<T>(IContent content, IPropertyType property, T? oldValue, T? newValue, ref bool modified) {
         SetValueIfModified(content, property.Alias, oldValue, newValue, ref modified);
     }
 
-    protected void SetValueIfModified<T>(
-        IContent content,
-        string propertyAlias,
-        T? oldValue,
-        T? newValue,
-        ref bool modified
-    ) {
+    protected void SetValueIfModified<T>(IContent content, string propertyAlias, T? oldValue, T? newValue, ref bool modified) {
         if (Equals(oldValue, newValue)) {
             return;
         }
@@ -440,6 +528,7 @@ public class EmplyJobsService {
         content.SetValue(propertyAlias, newValue);
         modified = true;
     }
+
     #endregion
 
 }

@@ -1,74 +1,69 @@
-const template = document.createElement("template");
+import { LitElement, html, css } from "@umbraco-cms/backoffice/external/lit";
+import { UmbElementMixin } from "@umbraco-cms/backoffice/element-api";
 
-template.innerHTML = `
-  <style>
-    :host {
-      display: block;
+export default class LimboEmplyJobIdPropertyEditorElement extends UmbElementMixin(LitElement) {
+
+    static properties = {
+        value: { type: Number }
+    };
+
+    render() {
+
+        if (!this.value) return html`<em>N/A</em>`;
+
+        return html`
+            <div class="label">
+                <div class="prepend">
+                    <umb-icon name="icon-key"></umb-icon>
+                </div>
+                <div class="value">
+                    ${String(this.value ?? "")}
+                </div>
+            </div>
+        `;
     }
 
-    .box {
-      display: inline-flex;
-      align-items: center;
-      min-height: 32px;
-      padding: 0 12px;
-      border: 1px solid #d8d7d9;
-      border-radius: 3px;
-      background: #f9f7f7;
-      font-family: inherit;
-    }
+    static styles = css`
 
-    .muted {
-      color: #817f85;
-    }
-  </style>
+        :host {
+            display: flex;
+        }
 
-  <div class="box">
-    <span id="value" class="muted">N/A</span>
-  </div>
-`;
+        .label {
+            display: flex;
+            align-items: center;
+            border: 1px solid var(--uui-color-border);
+            border-radius: var(--uui-border-radius);
+        }
 
-class LimboUmbracoEmplyJobIdPropertyEditor extends HTMLElement {
+        .value {
+            margin: 0 10px;
+            font-family: monospace;
+            user-select: all;
+        }
 
-  #value;
-  #root;
+        .prepend {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            align-self: stretch;
+            height: 31px;
+            min-width: 36px;
+            margin-left: 0;
+            box-sizing: border-box;
+            background: var(--uui-color-surface-alt);
+            border-right: 1px solid var(--uui-color-border);
+            color: var(--uui-color-text-alt);
+            user-select: none;
+        }
 
-  set value(value) {
-    this.#value = value;
-    this.#render();
-  }
+        em {
+            color: #666;
+            font-style: italic;
+        }
 
-  get value() {
-    return this.#value;
-  }
-
-  connectedCallback() {
-    if (!this.#root) {
-      this.#root = this.attachShadow({ mode: "open" });
-      this.#root.appendChild(template.content.cloneNode(true));
-    }
-
-    this.#render();
-  }
-
-  #render() {
-    if (!this.#root) {
-      return;
-    }
-
-    const element = this.#root.getElementById("value");
-    const value = this.#value ?? "";
-
-    element.textContent = value === "" ? "N/A" : value;
-    element.classList.toggle("muted", value === "");
-  }
+    `;
 
 }
 
-customElements.define(
-  "limbo-umbraco-emply-job-id-property-editor",
-  LimboUmbracoEmplyJobIdPropertyEditor
-);
-
-export {
-  LimboUmbracoEmplyJobIdPropertyEditor as element
-};
+customElements.define("limbo-emply-job-id-property-editor", LimboEmplyJobIdPropertyEditorElement);

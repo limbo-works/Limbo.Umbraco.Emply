@@ -1,357 +1,230 @@
-const template = document.createElement("template");
+import { LitElement, html, css } from "@umbraco-cms/backoffice/external/lit";
+import { UmbElementMixin } from "@umbraco-cms/backoffice/element-api";
 
-template.innerHTML = `
-  <style>
-    :host {
-      display: block;
-      font-family: inherit;
-    }
+function parseDateTime(value) {
+    return value ? new Date(value) : null;
+}
 
-    .empty,
-    .error {
-      padding: 10px 12px;
-      border: 1px solid #d8d7d9;
-      border-radius: 3px;
-      background: #f9f7f7;
-    }
+function toJson(data) {
+    return JSON.stringify(data, (key, value) => key.startsWith("$") ? undefined : value, 2);
+}
 
-    .error {
-      border-color: #c63632;
-    }
+function getValue(data, key) {
+    let value = data[key]?.localization.find(x => x.locale == "da-DK")?.value ?? advertisements[a][key]?.localization[0].value;
+    return value ? value : null;
+}
 
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      margin-bottom: 12px;
-    }
+export default class LimboEmplyJobDataPropertyEditorElement extends UmbElementMixin(LitElement) {
 
-    th,
-    td {
-      padding: 8px 10px;
-      border-bottom: 1px solid #e9e7e7;
-      text-align: left;
-      vertical-align: top;
-    }
-
-    th {
-      width: 160px;
-      color: #413659;
-      font-weight: 600;
-    }
-
-    small,
-    .muted {
-      color: #817f85;
-    }
-
-    button {
-      min-height: 32px;
-      padding: 0 12px;
-      border: 1px solid #817f85;
-      border-radius: 3px;
-      background: #fff;
-      cursor: pointer;
-    }
-
-    button:hover {
-      background: #f9f7f7;
-    }
-
-    pre {
-      display: none;
-      max-height: 520px;
-      overflow: auto;
-      margin-top: 12px;
-      padding: 12px;
-      border: 1px solid #d8d7d9;
-      border-radius: 3px;
-      background: #f9f7f7;
-      white-space: pre-wrap;
-      word-break: break-word;
-    }
-
-    :host([show-json]) pre {
-      display: block;
-    }
-  </style>
-
-  <div id="content"></div>
-`;
-
-function parseStoredJson(value) {
-  if (!value) {
-    return {
-      data: null,
-      raw: ""
+    static properties = {
+        value: { type: String },
+        _expanded: { type: Boolean, state: true }
     };
-  }
 
-  if (typeof value !== "string") {
-    return {
-      data: value,
-      raw: JSON.stringify(value, null, 2)
+    #dateOptions = {
+        day: "numeric",
+        hour: "numeric",
+        minute: "numeric",
+        month: "long",
+        second: "numeric",
+        year: "numeric"
     };
-  }
 
-  const raw = value.startsWith("_")
-    ? value.substring(1)
-    : value;
-
-  if (!raw.trim()) {
-    return {
-      data: null,
-      raw: ""
-    };
-  }
-
-  return {
-    data: JSON.parse(raw),
-    raw
-  };
-}
-
-function getText(value) {
-  if (value == null) {
-    return "";
-  }
-
-  if (
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean"
-  ) {
-    return String(value);
-  }
-
-  return value.value
-    ?? value.title
-    ?? value.name
-    ?? value.label
-    ?? "";
-}
-
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
-}
-
-function formatDateHtml(value) {
-  if (!value) {
-    return `<span class="muted">N/A</span>`;
-  }
-
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return escapeHtml(value);
-  }
-
-  const label = new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short"
-  }).format(date);
-
-  const diffSeconds = Math.round((date.getTime() - Date.now()) / 1000);
-
-  const units = [
-    ["year", 31536000],
-    ["month", 2592000],
-    ["week", 604800],
-    ["day", 86400],
-    ["hour", 3600],
-    ["minute", 60]
-  ];
-
-  const formatter = new Intl.RelativeTimeFormat(undefined, {
-    numeric: "auto"
-  });
-
-  for (const [unit, seconds] of units) {
-    if (Math.abs(diffSeconds) >= seconds) {
-      const relative = formatter.format(Math.round(diffSeconds / seconds), unit);
-      return `${escapeHtml(label)} <small>(${escapeHtml(relative)})</small>`;
-    }
-  }
-
-  const relative = formatter.format(diffSeconds, "second");
-  return `${escapeHtml(label)} <small>(${escapeHtml(relative)})</small>`;
-}
-
-function getCategories(data) {
-  if (!Array.isArray(data?.data)) {
-    return [];
-  }
-
-  const categories = [];
-
-  for (const item of data.data) {
-    const title = getText(item?.title);
-
-    if (title !== "Stillingskategori" && title !== "Job category") {
-      continue;
+    constructor() {
+        super();
+        this._value = undefined;
+        this._data = null;
+        this._expanded = false;
     }
 
-    if (!Array.isArray(item.value)) {
-      continue;
+    get value() {
+        return this._value;
     }
 
-    for (const value of item.value) {
-      const label = getText(value?.title ?? value);
+    set value(value) {
 
-      if (label) {
-        categories.push(label);
-      }
-    }
-  }
+        const oldValue = this._value;
 
-  return categories;
-}
+        if (oldValue === value) return;
 
-function textCell(value) {
-  const text = getText(value);
+        this._value = value;
+        this._data = this._parseValue(value);
 
-  if (!text) {
-    return `<span class="muted">N/A</span>`;
-  }
+        this.requestUpdate("value", oldValue);
 
-  return escapeHtml(text);
-}
-
-function makeRows(data) {
-  const categories = getCategories(data);
-  const edited = data?.edited ?? data?.updated ?? data?.created;
-  const deadline = data?.deadlineUTC ?? data?.deadlineUtc ?? data?.deadline;
-
-  return [
-    {
-      label: "Job ID",
-      value: data?.jobId == null
-        ? `<span class="muted">N/A</span>`
-        : escapeHtml(data.jobId)
-    },
-    {
-      label: "Titel",
-      value: textCell(data?.title)
-    },
-    {
-      label: "Oprettet",
-      value: formatDateHtml(data?.created)
-    },
-    {
-      label: "Opdateret",
-      value: formatDateHtml(edited)
-    },
-    {
-      label: "Deadline",
-      value: formatDateHtml(deadline)
-    },
-    {
-      label: "Location",
-      value: data?.location?.address
-        ? escapeHtml(data.location.address)
-        : `<span class="muted">N/A</span>`
-    },
-    {
-      label: categories.length === 1 ? "Kategori" : "Kategorier",
-      value: categories.length
-        ? escapeHtml(categories.join(", "))
-        : `<span class="muted">N/A</span>`
-    }
-  ];
-}
-
-class LimboUmbracoEmplyJobDataPropertyEditor extends HTMLElement {
-
-  #value;
-  #root;
-
-  set value(value) {
-    this.#value = value;
-    this.#render();
-  }
-
-  get value() {
-    return this.#value;
-  }
-
-  connectedCallback() {
-    if (!this.#root) {
-      this.#root = this.attachShadow({ mode: "open" });
-      this.#root.appendChild(template.content.cloneNode(true));
     }
 
-    this.#render();
-  }
+    _parseValue(value) {
 
-  #render() {
-    if (!this.#root) {
-      return;
+        if (value == null || value === "") {
+            return null;
+        }
+
+        if (typeof value === "object") {
+            return value;
+        }
+
+        if (typeof value !== "string") {
+            return null;
+        }
+
+        try {
+
+            const json = value.startsWith("_") ? value.slice(1) : value;
+
+            const data = JSON.parse(json);
+
+            data.$title = getValue(data, "title");
+            data.$adUrl = getValue(data, "adUrl");
+            data.$createDate = parseDateTime(data.created);
+            data.$updateDate = parseDateTime(data.edited ?? data.updated ?? data.created);
+            data.$deadline = parseDateTime(data.deadlineUTC ?? data.deadlineUtc ?? data.deadline);
+            data.$location = data.location?.address;
+            data.$size = (value.length / 1024).toFixed(2);
+
+            return data;
+
+        } catch (error) {
+
+            console.error("Failed to parse Emply press release data:", error);
+
+            return null;
+
+        }
+
     }
 
-    const content = this.#root.getElementById("content");
-
-    try {
-      const { data, raw } = parseStoredJson(this.#value);
-
-      if (!data) {
-        content.innerHTML = `<div class="empty muted">N/A</div>`;
-        return;
-      }
-
-      const rows = makeRows(data)
-        .map(row => `
-          <tr>
-            <th>${escapeHtml(row.label)}</th>
-            <td>${row.value}</td>
-          </tr>
-        `)
-        .join("");
-
-      const size = raw
-        ? ` <small>(${(raw.length / 1024).toFixed(2)} KB)</small>`
-        : "";
-
-      const prettyJson = escapeHtml(JSON.stringify(data, null, 2));
-
-      content.innerHTML = `
-        <table>
-          ${rows}
-        </table>
-
-        <button id="toggle" type="button">
-          Show JSON${size}
-        </button>
-
-        <pre>${prettyJson}</pre>
-      `;
-
-      const toggleButton = content.querySelector("#toggle");
-
-      toggleButton?.addEventListener("click", () => {
-        const showJson = this.toggleAttribute("show-json");
-
-        toggleButton.innerHTML = `${showJson ? "Hide" : "Show"} JSON${size}`;
-      });
-    } catch (error) {
-      content.innerHTML = `
-        <div class="error">
-          Could not parse Emply job JSON.
-        </div>
-      `;
+    async #copyText() {
+        await navigator.clipboard.writeText("Text to copy");
     }
-  }
+
+    #formatFromNow(date) {
+        if (!date) return "";
+        const seconds = Math.floor((Date.now() - date.getTime()) / 1000);
+        const rtf = new Intl.RelativeTimeFormat(this.localize.lang(), { numeric: "auto" });
+        const abs = Math.abs(seconds);
+        if (abs < 60) return rtf.format(-seconds, "second");
+        if (abs < 3600) return rtf.format(-Math.round(seconds / 60), "minute");
+        if (abs < 86400) return rtf.format(-Math.round(seconds / 3600), "hour");
+        return rtf.format(-Math.round(seconds / 86400), "day");
+    }
+
+    #renderValue(value) {
+
+        if (!value) return html`<em class="muted">N/A</em>`;
+
+        if (value instanceof Date) {
+            return html`
+                <span class="date">${this.localize.date(value, this.#dateOptions)}</span>
+                <span class="relative">(${this.#formatFromNow(value)})</span>
+            `;
+        }
+
+        return value;
+
+    }
+
+    render() {
+
+        const data = this._data;
+
+        if (!data) {
+            return html`<div><em>No job data associated with this node.</em></div>`;
+        }
+
+        return html`
+            <uui-box>
+                <div class="header">
+                    <h4>${data.$title || "Unnamed Press Release"}</h4>
+                </div>
+                <table class="table details">
+                    <tr>
+                        <th>Oprettet</th>
+                        <td>${this.#renderValue(data.$createDate)}</td>
+                    </tr>
+                    <tr>
+                        <th>Opdateret</th>
+                        <td>${this.#renderValue(data.$updateDate)}</td>
+                    </tr>
+                    <tr>
+                        <th>Deadline</th>
+                        <td>${this.#renderValue(data.$deadline)}</td>
+                    </tr>
+                    <tr>
+                        <th>Lokation</th>
+                        <td>${this.#renderValue(data.$location)}</td>
+                    </tr>
+                </table>
+                <div class="actions">
+                    <uui-button look="outline" @click=${() => this._expanded = !this._expanded}>
+                        ${this._expanded ? "Hide raw JSON" : "Show raw JSON"}
+                        <small class="muted">(${this._data.$size} KB)</small>
+                    </uui-button>
+                    <uui-button look="outline" label="Copy JSON" @click=${this.#copyText}>
+                        Copy JSON
+                    </uui-button>
+                </div>
+                ${this._expanded ? html`<pre class="json">${toJson(data)}</pre>` : ""}
+            </uui-box>
+
+        `;
+
+    }
+
+    static styles = css`
+
+        uui-box {
+            --uui-box-default-padding: 20px;
+        }
+
+        .header {
+            margin-bottom: 12px;
+        }
+
+        h4 {
+            margin: 0;
+            font-size: 1.1rem;
+            _color: #1e293b;
+        }
+
+        table.details th {
+            text-align: left;
+            padding-right: 15px;
+            vertical-align: top;
+        }
+
+        .relative {
+            color: #64748b;
+            margin-left: 3px;
+            font-size: smaller;
+        }
+
+        pre {
+            margin: 0;
+        }
+
+        .actions {
+            margin-top: 12px;
+        }
+
+        .json {
+            margin: 12px 0 0 0;
+            background: #f8fafc;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            padding: 12px;
+            max-height: 250px;
+            overflow-y: auto;
+            font-size: 0.85rem;
+            font-family: monospace;
+        }
+
+        .muted {
+            color: #666;
+        }
+
+    `;
 
 }
 
-customElements.define(
-  "limbo-umbraco-emply-job-data-property-editor",
-  LimboUmbracoEmplyJobDataPropertyEditor
-);
-
-export {
-  LimboUmbracoEmplyJobDataPropertyEditor as element
-};
+customElements.define("limbo-emply-job-data-property-editor", LimboEmplyJobDataPropertyEditorElement);

@@ -67,7 +67,7 @@ public class EmplyComposer : IComposer {
             if (string.IsNullOrWhiteSpace(contentTypeAlias)) throw new Exception("Feed does not specify a 'ContentTypeAlias' value.");
 
             // Append the item to the list
-            settings.Sources.Add(new EmplySourceSettings(customerName, apiKey, parentContentKey.Value, contentTypeAlias));
+            settings.Feeds.Add(new EmplyFeedSettings(customerName, apiKey, parentContentKey.Value, contentTypeAlias));
 
         }
 

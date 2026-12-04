@@ -23,7 +23,7 @@ public class EmplyPackageManifestReader : IPackageManifestReader {
                 Id = Alias,
                 Name = Name,
                 AllowTelemetry = true,
-                Version = EmplyPackage.InformationalVersion,
+                Version = InformationalVersion,
                 Extensions = [..GetExtensions()]
             }
         ];
@@ -66,11 +66,10 @@ public class EmplyPackageManifestReader : IPackageManifestReader {
             Alias = EmplyJobDataPropertyEditor.EditorUiAlias,
             Name = $"{Name}: Job Data Property Editor UI",
             Element = $"/App_Plugins/{Alias}/Elements/JobData.js",
-            ElementName = "limbo-umbraco-emply-job-data-property-editor",
             Meta = new PropertyEditorUiMeta {
-                Label = "Limbo Emply Job Data",
-                Icon = "icon-limbo-emply",
-                Group = "Limbo",
+                Label = EmplyJobDataPropertyEditor.EditorName,
+                Icon = EmplyJobDataPropertyEditor.EditorIcon,
+                Group = EmplyJobDataPropertyEditor.EditorGroup,
                 PropertyEditorSchemaAlias = EmplyJobDataPropertyEditor.EditorAlias,
                 SupportsReadOnly = true
             }
@@ -88,11 +87,10 @@ public class EmplyPackageManifestReader : IPackageManifestReader {
             Alias = EmplyJobIdPropertyEditor.EditorUiAlias,
             Name = $"{Name}: Job ID Property Editor UI",
             Element = $"/App_Plugins/{Alias}/Elements/JobId.js",
-            ElementName = "limbo-umbraco-emply-job-id-property-editor",
             Meta = new PropertyEditorUiMeta {
-                Label = "Limbo Emply Job ID",
-                Icon = "icon-limbo-emply",
-                Group = "Limbo",
+                Label = EmplyJobIdPropertyEditor.EditorName,
+                Icon = EmplyJobIdPropertyEditor.EditorIcon,
+                Group = EmplyJobIdPropertyEditor.EditorGroup,
                 PropertyEditorSchemaAlias = EmplyJobIdPropertyEditor.EditorAlias,
                 SupportsReadOnly = true
             }
@@ -110,11 +108,10 @@ public class EmplyPackageManifestReader : IPackageManifestReader {
             Alias = EmplyLastUpdatedPropertyEditor.EditorUiAlias,
             Name = $"{Name}: Last Updated Property Editor UI",
             Element = $"/App_Plugins/{Alias}/Elements/LastUpdated.js",
-            ElementName = "limbo-umbraco-emply-last-updated-property-editor",
             Meta = new PropertyEditorUiMeta {
-                Label = "Limbo Emply Last Updated",
-                Icon = "icon-limbo-emply",
-                Group = "Limbo",
+                Label = EmplyLastUpdatedPropertyEditor.EditorName,
+                Icon = EmplyLastUpdatedPropertyEditor.EditorIcon,
+                Group = EmplyLastUpdatedPropertyEditor.EditorGroup,
                 PropertyEditorSchemaAlias = EmplyLastUpdatedPropertyEditor.EditorAlias,
                 SupportsReadOnly = true
             }

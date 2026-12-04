@@ -3,7 +3,7 @@ using Limbo.Umbraco.Emply.Models.Settings;
 
 namespace Limbo.Umbraco.Emply.Models.Import;
 
-public class EmplyImportOptions {
+public class EmplyImportOptions : IEmplyFeedSettings {
 
     public string CustomerName { get; init; }
 
@@ -15,7 +15,7 @@ public class EmplyImportOptions {
 
     public bool Write { get; init; }
 
-    public EmplyImportOptions(EmplySourceSettings source) {
+    public EmplyImportOptions(EmplyFeedSettings source) {
         CustomerName = source.CustomerName;
         ApiKey = source.ApiKey;
         ParentContentKey = source.ParentContentKey;
@@ -23,7 +23,7 @@ public class EmplyImportOptions {
         Write = true;
     }
 
-    public EmplyImportOptions(EmplySourceSettings source, bool write) {
+    public EmplyImportOptions(EmplyFeedSettings source, bool write) {
         CustomerName = source.CustomerName;
         ApiKey = source.ApiKey;
         ParentContentKey = source.ParentContentKey;

@@ -14,15 +14,15 @@ public class EmplySettings {
     public int ImportUserId { get; set; } = UmbracoUserIds.SuperUser;
 
     /// <summary>
-    /// Gets or sets a list of the job sources to be imported in Umbraco.
+    /// Gets or sets a list of the job feeds to be imported in Umbraco.
     /// </summary>
-    public List<EmplySourceSettings> Sources { get; set; } = [];
+    public List<EmplyFeedSettings> Feeds { get; set; } = [];
 
     /// <summary>
-    /// gets or sets the options for scheduling (aka the import background task).
+    /// Gets or sets the options for scheduling (aka the import background task).
     /// </summary>
     public EmplySchedulingSettings Scheduling { get; set; } = new();
 
-    public bool LogResults { get; set; } = false;
+    public bool LogResults { get; set; } = true;
 
 }

@@ -11,6 +11,14 @@ public class EmplyLastUpdatedPropertyEditor : DataEditor {
 
     public const string EditorUiAlias = "Limbo.Umbraco.Emply.PropertyEditorUi.LastUpdated";
 
+    public const string EditorName = "Limbo Emply Last Updated";
+
+    public const string EditorIcon = "icon-limbo-emply";
+
+    public const string EditorGroup = "Limbo";
+
+    public const string EditorValueType = ValueTypes.String;
+
     #endregion
 
     #region Constructors
